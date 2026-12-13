@@ -1,5 +1,5 @@
 # Start het spel kort op de achtergrond (venster, zonder geluid) en verzamelt de logs.
-#   powershell -ExecutionPolicy Bypass -File tools\smoke-test.ps1 -Exe "C:\cod4work\out\CoD4 MW 1.7.exe" [-Map mp_backlot] [-Seconds 45]
+#   powershell -ExecutionPolicy Bypass -File tools\smoke-test.ps1 -Exe "W:\GamesDev\call-of-duty-4\work\out\CoD4 MW 1.7.exe" [-Map mp_backlot] [-Seconds 45]
 param([Parameter(Mandatory=$true)][string]$Exe, [string]$Map = "", [int]$Seconds = 45)
 $ErrorActionPreference = "Stop"
 $mygames = Join-Path ([Environment]::GetFolderPath("MyDocuments")) "My Games\Call of Duty 4 - Modern Warfare"
