@@ -2,10 +2,10 @@
   "id": "call-of-duty-4",
   "title": "Call of Duty 4: Modern Warfare",
   "type": "mod",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "requires_vanilla": { "files": ["iw3mp.exe"] },
   "entry": "CoD4 MW 1.7.exe",
-  "update": { "provider": "github-releases", "repo": "patatties/cod4-online" },
+  "update": { "provider": "github-releases", "repo": "patatties/call-of-duty-4-online" },
   "save_dir": "%DOCUMENTS%\\My Games\\Call of Duty 4 - Modern Warfare",
   "multiplayer": { "lan": true, "steam": true, "steam_app_id": 480 }
 }

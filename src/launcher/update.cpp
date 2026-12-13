@@ -1,4 +1,4 @@
-// Incremental mod and launcher updates from the GitHub releases of patatties/cod4-online.
+// Incremental mod and launcher updates from the GitHub releases of patatties/call-of-duty-4-online.
 //
 // Each release carries "mod-manifest.txt" plus the mod files as assets. Only mod files
 // are ever published; game files never leave the user's own .dat.
@@ -31,8 +31,8 @@ namespace update {
 namespace {
 
 const wchar_t kHost[] = L"github.com";
-const wchar_t kManifestPath[] = L"/patatties/cod4-online/releases/latest/download/mod-manifest.txt";
-const wchar_t kAssetPrefix[] = L"/patatties/cod4-online/releases/latest/download/";
+const wchar_t kManifestPath[] = L"/patatties/call-of-duty-4-online/releases/latest/download/mod-manifest.txt";
+const wchar_t kAssetPrefix[] = L"/patatties/call-of-duty-4-online/releases/latest/download/";
 constexpr DWORD kTimeoutMs = 3000;
 
 bool HttpGet(const std::wstring& path, std::string* body, size_t maxBytes) {
