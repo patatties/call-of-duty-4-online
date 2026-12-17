@@ -176,9 +176,20 @@ void CleanupOldLauncher() {
     DeleteFileW((exe + L".new").c_str());
 }
 
+int CompareVersions(const std::string& a, const std::string& b) {
+    int av[3] = {0, 0, 0}, bv[3] = {0, 0, 0};
+    std::sscanf(a.c_str(), "%d.%d.%d", &av[0], &av[1], &av[2]);
+    std::sscanf(b.c_str(), "%d.%d.%d", &bv[0], &bv[1], &bv[2]);
+    for (int i = 0; i < 3; ++i) {
+        if (av[i] != bv[i]) return av[i] < bv[i] ? -1 : 1;
+    }
+    return 0;
+}
+
 SelfResult SelfUpdate(const Manifest& m, const std::wstring& iconSource, const std::string& currentVersion,
                       void** restarted) {
-    if (m.launcher.version.empty() || m.launcher.version == currentVersion) return SelfResult::NotNeeded;
+    if (m.launcher.version.empty() || CompareVersions(m.launcher.version, currentVersion) <= 0)
+        return SelfResult::NotNeeded;
     // Development builds and a just-updated launcher never replace themselves (no update loops).
     if (currentVersion.find("-dev") != std::string::npos) return SelfResult::NotNeeded;
     wchar_t flag[8];

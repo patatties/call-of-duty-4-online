@@ -282,6 +282,11 @@ bool RunUpdates(std::string* status, int* code = nullptr, void** restarted = nul
         return true;
     }
     if (!m.feedbackUrl.empty()) feedback::SetWebhookUrl(m.feedbackUrl);
+    // Never replace a newer local build (or its mod files) with an older release.
+    if (update::CompareVersions(m.version, COD4ONLINE_VERSION) < 0) {
+        *status = "release is older than this build";
+        return true;
+    }
     update::SelfResult self =
         update::SelfUpdate(m, myGames + L"\\cache\\iw3mp.exe", COD4ONLINE_VERSION, restarted);
     if (self == update::SelfResult::Restarting) return false;
