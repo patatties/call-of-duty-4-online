@@ -96,6 +96,8 @@ Status: in ontwikkeling (versie in `VERSION`).
 
 Nodig: CMake en MinGW-w64 voor 32-bit (bijvoorbeeld WinLibs i686), of op Linux `g++-mingw-w64-i686`.
 
+De launcher-exe krijgt via `src/launcher/launcher.rc` de versie-info (FileVersion/ProductVersion) die bij `VERSION` hoort; verhoog je `VERSION`, werk dan ook de getallen en strings in `launcher.rc` bij.
+
 ```powershell
 powershell -ExecutionPolicy Bypass -File tools\build.ps1
 ```
