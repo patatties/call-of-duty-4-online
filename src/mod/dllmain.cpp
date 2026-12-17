@@ -22,6 +22,7 @@ namespace {
 HMODULE g_self = nullptr;
 HMODULE g_realD3D9 = nullptr;
 bool g_lateInitDone = false;
+bool g_testMode = false;
 
 FARPROC Real(const char* name) {
     if (!g_realD3D9) {
@@ -163,8 +164,12 @@ void EarlyInit() {
     SetProcessDPIAware();
     if (util::IniGet(ini, "borderless") == "1") overlay::SetBorderless(true);
     wchar_t test[8] = {};
-    if (GetEnvironmentVariableW(L"COD4ONLINE_TESTMODE", test, 8) && test[0] == L'1') EnableTestMode();
-    else CreateThread(nullptr, 0, MuteLoop, nullptr, 0, nullptr);
+    if (GetEnvironmentVariableW(L"COD4ONLINE_TESTMODE", test, 8) && test[0] == L'1') {
+        g_testMode = true;
+        EnableTestMode();
+    } else {
+        CreateThread(nullptr, 0, MuteLoop, nullptr, 0, nullptr);
+    }
     MH_EnableHook(MH_ALL_HOOKS);
     // CoD4x takes over the game's entry point, so it must be loaded before WinMain runs.
     std::wstring cod4xDll = util::Widen(util::IniGet(ini, "cod4x"));
@@ -184,6 +189,18 @@ extern "C" {
 
 void* WINAPI Direct3DCreate9(UINT sdk) {
     LateInit();
+    if (g_testMode) {
+        // On an invisible test desktop a plain Direct3D 9 device can fail with D3DERR_NOTAVAILABLE
+        // (depends on the active GPU / display mode). The Ex variant has no such problem and the
+        // game only uses the IDirect3D9 part of the interface (same approach as swat-4-online).
+        using ExFn = HRESULT(WINAPI*)(UINT, void**);
+        void* ex = nullptr;
+        if (SUCCEEDED(reinterpret_cast<ExFn>(Real("Direct3DCreate9Ex"))(sdk, &ex)) && ex) {
+            overlay::SetTestEx(true);
+            overlay::OnDirect3DCreated(ex);
+            return ex;
+        }
+    }
     using Fn = void*(WINAPI*)(UINT);
     void* d3d = reinterpret_cast<Fn>(Real("Direct3DCreate9"))(sdk);
     if (d3d) overlay::OnDirect3DCreated(d3d);
