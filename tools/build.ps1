@@ -1,6 +1,6 @@
 # Bouwt de launcher en de mod-DLL (32-bit) met MinGW-w64 (WinLibs, i686) en CMake.
-#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Toolchain C:\cod4work\tools\mingw32]
-param([string]$Toolchain = "C:\cod4work\tools\mingw32")
+#   powershell -ExecutionPolicy Bypass -File tools\build.ps1 [-Toolchain W:\GamesDev\_tools\llvm-mingw]
+param([string]$Toolchain = "W:\GamesDev\_tools\llvm-mingw")
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $env:PATH = "$Toolchain\bin;$env:PATH"
