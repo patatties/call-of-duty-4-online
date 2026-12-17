@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace update {
@@ -47,11 +48,20 @@ struct Manifest {
     std::string feedbackUrl;
     Cod4xAsset cod4x;
     std::vector<Cod4xFile> cod4xFiles;
+    // SHA-256 of the manifest text itself, verified against checksums.txt.
+    std::string manifestSha256;
+    // Asset file name -> SHA-256 from the release's checksums.txt.
+    std::unordered_map<std::string, std::string> checksums;
 };
 
-// Reads mod-manifest.txt of the latest GitHub release. Every network step times out after a
-// few seconds; false means offline or no release.
+// Reads mod-manifest.txt and checksums.txt of the latest GitHub release and verifies that the
+// manifest matches checksums.txt and that every asset it installs is listed there with the same
+// hash. Every network step times out after a few seconds; false means offline, no release, or
+// an untrustworthy release.
 bool FetchManifest(Manifest* m);
+
+// The checksums.txt SHA-256 for an asset, or empty when the release does not list it.
+std::string ChecksumFor(const Manifest& m, const std::string& asset);
 
 enum class SelfResult { NotNeeded, Restarting, Failed };
 

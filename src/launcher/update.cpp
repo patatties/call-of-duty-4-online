@@ -12,12 +12,17 @@
 //   cod4xfile <sha256-hex> <size> <zone|main>\<name> <path on github.com, as above>
 //
 // The launcher asset is our own code only (no game icon); the icon is added locally.
+//
+// Every release also carries checksums.txt (sha256sum format: "<sha256> *<asset>"). The manifest
+// and every asset we install (launcher, mod files) must be listed there with the same hash; a
+// missing or mismatching entry rejects the whole release.
 #include "update.h"
 
 #include <windows.h>
 #include <bcrypt.h>
 #include <winhttp.h>
 
+#include <cctype>
 #include <cstdio>
 #include <sstream>
 #include <vector>
@@ -30,12 +35,32 @@
 namespace update {
 namespace {
 
-const wchar_t kHost[] = L"github.com";
 const wchar_t kManifestPath[] = L"/patatties/call-of-duty-4-online/releases/latest/download/mod-manifest.txt";
 const wchar_t kAssetPrefix[] = L"/patatties/call-of-duty-4-online/releases/latest/download/";
 constexpr DWORD kTimeoutMs = 3000;
 
+// Releases come from github.com; UpdateBaseUrl allows a local fake feed for tests
+// (COD4ONLINE_UPDATE_URL=http://127.0.0.1:<port>, no trailing slash).
+std::wstring UpdateBaseUrl() {
+    wchar_t buf[1024];
+    const DWORD n = GetEnvironmentVariableW(L"COD4ONLINE_UPDATE_URL", buf, 1024);
+    if (n == 0 || n >= 1024) return L"https://github.com";
+    std::wstring s(buf, n);
+    while (!s.empty() && s.back() == L'/') s.pop_back();
+    return s;
+}
+
 bool HttpGet(const std::wstring& path, std::string* body, size_t maxBytes) {
+    const std::wstring url = UpdateBaseUrl() + path;
+    URL_COMPONENTS parts{};
+    parts.dwStructSize = sizeof(parts);
+    wchar_t host[256] = {};
+    wchar_t urlPath[2048] = {};
+    parts.lpszHostName = host;
+    parts.dwHostNameLength = 256;
+    parts.lpszUrlPath = urlPath;
+    parts.dwUrlPathLength = 2048;
+    if (!WinHttpCrackUrl(url.c_str(), static_cast<DWORD>(url.size()), 0, &parts)) return false;
     HINTERNET session = WinHttpOpen(L"cod4-online-updater", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                     WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session) {
@@ -45,9 +70,10 @@ bool HttpGet(const std::wstring& path, std::string* body, size_t maxBytes) {
     }
     WinHttpSetTimeouts(session, kTimeoutMs, kTimeoutMs, kTimeoutMs, kTimeoutMs * 10);
     bool ok = false;
-    HINTERNET conn = WinHttpConnect(session, kHost, INTERNET_DEFAULT_HTTPS_PORT, 0);
-    HINTERNET req = conn ? WinHttpOpenRequest(conn, L"GET", path.c_str(), nullptr, WINHTTP_NO_REFERER,
-                                              WINHTTP_DEFAULT_ACCEPT_TYPES, WINHTTP_FLAG_SECURE)
+    HINTERNET conn = WinHttpConnect(session, host, parts.nPort, 0);
+    const DWORD flags = parts.nScheme == INTERNET_SCHEME_HTTPS ? WINHTTP_FLAG_SECURE : 0;
+    HINTERNET req = conn ? WinHttpOpenRequest(conn, L"GET", urlPath, nullptr, WINHTTP_NO_REFERER,
+                                              WINHTTP_DEFAULT_ACCEPT_TYPES, flags)
                          : nullptr;
     if (req && WinHttpSendRequest(req, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0) &&
         WinHttpReceiveResponse(req, nullptr)) {
@@ -112,12 +138,65 @@ bool SafeAssetName(const std::string& s) {
     return true;
 }
 
+// Returns the lowercase hex string when s is a 64-character SHA-256, otherwise empty.
+std::string HexSha256(const std::string& s) {
+    if (s.size() != 64) return {};
+    std::string out = s;
+    for (char& c : out) {
+        if (!isxdigit(static_cast<unsigned char>(c))) return {};
+        c = static_cast<char>(tolower(static_cast<unsigned char>(c)));
+    }
+    return out;
+}
+
 }  // namespace
+
+std::string ChecksumFor(const Manifest& m, const std::string& asset) {
+    auto it = m.checksums.find(asset);
+    return it == m.checksums.end() ? std::string() : it->second;
+}
 
 bool FetchManifest(Manifest* m) {
     std::string text;
     if (!HttpGet(kManifestPath, &text, 64 * 1024)) {
         util::Log(L"update", "geen update-informatie (offline of geen release)");
+        return false;
+    }
+    // checksums.txt from the same release: the manifest must match its entry, and every asset we
+    // install must be listed there with the same hash as in the manifest.
+    std::string sumsText;
+    if (!HttpGet(std::wstring(kAssetPrefix) + L"checksums.txt", &sumsText, 256 * 1024)) {
+        util::Log(L"update", "checksums.txt ontbreekt of is niet op te halen, update geweigerd");
+        return false;
+    }
+    m->checksums.clear();
+    {
+        std::istringstream sums(sumsText);
+        std::string line;
+        bool bad = false;
+        while (std::getline(sums, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            if (line.empty()) continue;
+            std::istringstream ls(line);
+            std::string sha, name;
+            ls >> sha >> name;
+            if (!name.empty() && name[0] == '*') name.erase(0, 1);
+            sha = HexSha256(sha);
+            if (sha.empty() || !SafeAssetName(name) || m->checksums.count(name)) {
+                bad = true;
+                break;
+            }
+            m->checksums[name] = sha;
+        }
+        if (bad || m->checksums.empty()) {
+            util::Log(L"update", "checksums.txt is ongeldig, update geweigerd");
+            return false;
+        }
+    }
+    m->manifestSha256 = Sha256Hex(text.data(), text.size());
+    const std::string manifestSum = ChecksumFor(*m, "mod-manifest.txt");
+    if (manifestSum.empty() || manifestSum != m->manifestSha256) {
+        util::Log(L"update", "mod-manifest.txt hash klopt niet met checksums.txt, update geweigerd");
         return false;
     }
     std::istringstream in(text);
@@ -132,15 +211,17 @@ bool FetchManifest(Manifest* m) {
         } else if (kind == "file") {
             ManifestFile f;
             ls >> f.sha256 >> f.size >> f.path >> f.asset;
+            f.sha256 = HexSha256(f.sha256);
             f.path = dat::NormalisePath(f.path);
             // Updates may only touch mod files, never game files.
-            if (f.sha256.size() == 64 && f.path.rfind("__mod__\\", 0) == 0 && f.path.find("..") == std::string::npos &&
+            if (!f.sha256.empty() && f.path.rfind("__mod__\\", 0) == 0 && f.path.find("..") == std::string::npos &&
                 SafeAssetName(f.asset))
                 m->files.push_back(f);
         } else if (kind == "cod4x") {
             Cod4xAsset c;
             ls >> c.version >> c.sha256 >> c.size >> c.name >> c.path;
-            if (c.sha256.size() == 64 && c.size > 0 && SafeAssetName(c.name) && SafeAssetName(c.version) &&
+            c.sha256 = HexSha256(c.sha256);
+            if (!c.sha256.empty() && c.size > 0 && SafeAssetName(c.name) && SafeAssetName(c.version) &&
                 c.path.rfind("/callofduty4x/CoD4x_Client_pub/releases/download/", 0) == 0 &&
                 c.path.find("..") == std::string::npos && c.path.find_first_of(" ?#%\\") == std::string::npos)
                 m->cod4x = c;
@@ -148,13 +229,14 @@ bool FetchManifest(Manifest* m) {
             Cod4xFile c;
             std::string rel;
             ls >> c.sha256 >> c.size >> rel >> c.path;
+            c.sha256 = HexSha256(c.sha256);
             rel = dat::NormalisePath(rel);
             const size_t slash = rel.find('\\');
             if (slash != std::string::npos) {
                 c.dir = rel.substr(0, slash);
                 c.name = rel.substr(slash + 1);
             }
-            if (c.sha256.size() == 64 && c.size > 0 && (c.dir == "zone" || c.dir == "main") && SafeAssetName(c.name) &&
+            if (!c.sha256.empty() && c.size > 0 && (c.dir == "zone" || c.dir == "main") && SafeAssetName(c.name) &&
                 c.path.rfind("/callofduty4x/CoD4x_Client_pub/releases/download/", 0) == 0 &&
                 c.path.find("..") == std::string::npos && c.path.find_first_of(" ?#%\\") == std::string::npos)
                 m->cod4xFiles.push_back(c);
@@ -163,11 +245,31 @@ bool FetchManifest(Manifest* m) {
         } else if (kind == "launcher") {
             LauncherAsset l;
             ls >> l.version >> l.sha256 >> l.size >> l.asset;
-            if (!l.version.empty() && l.sha256.size() == 64 && l.size > 0 && SafeAssetName(l.asset)) m->launcher = l;
+            l.sha256 = HexSha256(l.sha256);
+            if (!l.version.empty() && !l.sha256.empty() && l.size > 0 && SafeAssetName(l.asset)) m->launcher = l;
         }
     }
     m->ok = !m->version.empty();
-    return m->ok;
+    if (!m->ok) return false;
+    // Every installable asset must be covered by checksums.txt with the very same hash.
+    for (const ManifestFile& f : m->files) {
+        if (ChecksumFor(*m, f.asset) != f.sha256) {
+            util::Log(L"update", "checksums.txt mist of wijkt af voor " + f.asset + ", update geweigerd");
+            return false;
+        }
+    }
+    if (!m->launcher.asset.empty() && ChecksumFor(*m, m->launcher.asset) != m->launcher.sha256) {
+        util::Log(L"update", "checksums.txt mist of wijkt af voor " + m->launcher.asset + ", update geweigerd");
+        return false;
+    }
+    // The manifest version is the release tag; a launcher for another version makes the release
+    // inconsistent (partial/mixed upload), so refuse it.
+    if (!m->launcher.asset.empty() && CompareVersions(m->version, m->launcher.version) != 0) {
+        util::Log(L"update", "manifestversie " + m->version + " wijkt af van launcherversie " + m->launcher.version +
+                                 ", update geweigerd");
+        return false;
+    }
+    return true;
 }
 
 void CleanupOldLauncher() {
@@ -199,9 +301,14 @@ SelfResult SelfUpdate(const Manifest& m, const std::wstring& iconSource, const s
 
     const std::wstring exe = util::ModulePath(nullptr);
     const std::wstring fresh = exe + L".new", old = exe + L".old";
+    const std::string expected = ChecksumFor(m, m.launcher.asset);
+    if (expected.empty() || expected != m.launcher.sha256) {
+        util::Log(L"update", "launcher niet in checksums.txt of hash wijkt af, launcher niet bijgewerkt");
+        return SelfResult::Failed;
+    }
     std::string body;
     if (!HttpGet(kAssetPrefix + util::Widen(m.launcher.asset), &body, 64 * 1024 * 1024) ||
-        body.size() != m.launcher.size || Sha256Hex(body.data(), body.size()) != m.launcher.sha256) {
+        body.size() != m.launcher.size || Sha256Hex(body.data(), body.size()) != expected) {
         util::Log(L"update", "launcher-download mislukt of hash klopt niet, launcher niet bijgewerkt");
         return SelfResult::Failed;
     }
@@ -341,9 +448,14 @@ std::string ApplyMod(const Manifest& m, const std::wstring& datPath, const std::
     for (const ManifestFile& f : m.files) {
         const dat::Entry* e = index.Find(f.path);
         if (e && e->size == f.size && DatEntryHash(datPath, *e) == f.sha256) continue;
+        const std::string expected = ChecksumFor(m, f.asset);
+        if (expected.empty() || expected != f.sha256) {
+            util::Log(L"update", "asset niet in checksums.txt of hash wijkt af: " + f.asset + ", update overgeslagen");
+            return "mod update failed (see logs)";  // all or nothing
+        }
         std::string body;
         if (!HttpGet(kAssetPrefix + util::Widen(f.asset), &body, 64 * 1024 * 1024) || body.size() != f.size ||
-            Sha256Hex(body.data(), body.size()) != f.sha256) {
+            Sha256Hex(body.data(), body.size()) != expected) {
             util::Log(L"update", "download mislukt of hash klopt niet: " + f.asset + ", update overgeslagen");
             return "mod update failed (see logs)";  // all or nothing
         }

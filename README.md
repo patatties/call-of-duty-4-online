@@ -88,6 +88,8 @@ cod4xfile 8188b0bedb08aebbd51aad023ed6bb8a0e9fb996d682ae5c787407bfb66e3733 86080
 
 De `cod4xfile`-regels horen bij dezelfde CoD4x-release: zonder `zone\cod4x_patchv2.ff` weigeren CoD4x-servers je met "cod4x_patchv2.ff is different from server". De launcher zet ze (hash-gecontroleerd) in de CoD4x-map `My Games\...\cod4x\CallofDuty4MW\zone` en `\main` (CoD4x accepteert `jcod4x_*.iwd` alleen daar), en de .ff ook in `My Games\...\zone`.
 
+Elke release bevat ook `checksums.txt` (sha256sum-formaat: `<sha256> *<bestand>`) met daarin `mod-manifest.txt`, `cod4-online-launcher.exe`, `d3d9.dll` en `twofly.json`. De updater haalt `checksums.txt` uit dezelfde release op, controleert daartegen de hash van `mod-manifest.txt` en weigert de hele release als een asset die de manifest wil installeren ontbreekt of een andere hash heeft; daarna controleert hij elke download nogmaals tegen die hash. De versie in de manifest moet gelijk zijn aan de launcherversie (de release-tag). Voor lokaal testen kan `COD4ONLINE_UPDATE_URL=http://127.0.0.1:<poort>` de GitHub-basis-URL vervangen.
+
 `cod4-online-launcher.exe` is de launcher zonder icoon. De `cod4x`-regel zet de officiële CoD4x-client vast op versie en SHA-256; de launcher haalt hem van de CoD4x-releases zelf (wij verspreiden hem niet) en laadt hem alleen als de hash klopt. Uit te zetten in de pre-launcher. Releases maakt altijd een losse release-agent.
 
 Status: in ontwikkeling (versie in `VERSION`).
