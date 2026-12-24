@@ -453,6 +453,9 @@ int Launch(const std::vector<std::wstring>& passArgs, const std::string& extraIn
     for (const std::wstring& a : passArgs) hasLogfile |= (a == L"logfile");
     // The game's console log (main\console_mp.log in My Games) makes troubleshooting possible.
     if (!hasLogfile) cmd += L" +set logfile 1";
+    // CoD4x has its own config, and on a first start its sv_punkbuster is still on: it then stops at "Unable to
+    // initialize Punkbuster" instead of the menu, and only saves "0" for the next start. PunkBuster no longer exists.
+    if (!cod4xDll.empty() && !index.Find("pb\\pbcl.dll")) cmd += L" +set sv_punkbuster 0";
     // Borderless: the game runs windowed at the monitor's resolution, the mod removes the frame.
     if (borderless) {
         MONITORINFO mi{};
