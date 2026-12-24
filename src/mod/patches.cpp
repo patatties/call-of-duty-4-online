@@ -9,6 +9,7 @@
 #include <string>
 
 #include "../common/util.h"
+#include "mac.h"
 
 namespace patches {
 namespace {
@@ -145,6 +146,15 @@ void Apply() {
     static const unsigned char kStopFixed[] = {0x8B, 0x37, 0x85, 0xF6, 0x74, 0x16, 0x90, 0x90, 0x90, 0x90};
     PatchCall(0x57AE97, 0x4ECF20, reinterpret_cast<void*>(&cod4o_VoiceChannelFrame), "voicechat zonder geluidsapparaat (per beeld)");
     Patch(0x57ABC1, kStop, sizeof(kStop), kStopFixed, sizeof(kStopFixed), "voicechat zonder geluidsapparaat (afsluiten)");
+
+    // At every start the game compares this computer with the one it chose its settings for, and asks "Set Optimal Settings?" when the CPU
+    // speed (measured again each time), the memory or the video card changed. On a Mac that measurement differs by more than the allowed 10%
+    // between two starts, so there the speed is left out. Memory and video card are the same at every start and are still compared.
+    //   5766d6: mov ecx,[sys_configureGHz] / fld [ecx+0c] / fld measured   -> jmp 57670c (the memory)
+    static const unsigned char kSpeed[] = {0x8B, 0x0D, 0xE0, 0x5F, 0xC1, 0x0C, 0xD9, 0x41, 0x0C, 0xDD, 0x05, 0x18, 0x78, 0xC1, 0x0C};
+    static const unsigned char kSkipSpeed[] = {0xEB, 0x34};
+    if (mac::OnMac())
+        Patch(0x5766D6, kSpeed, sizeof(kSpeed), kSkipSpeed, sizeof(kSkipSpeed), "mac: geen instellingenvraag door een wisselende snelheidsmeting");
 }
 
 }  // namespace patches
