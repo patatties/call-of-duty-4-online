@@ -9,6 +9,7 @@
 #include "../../third_party/minhook/include/MinHook.h"
 #include "../common/util.h"
 #include "cod4x.h"
+#include "mac.h"
 #include "net.h"
 #include "overlay.h"
 #include "patches.h"
@@ -159,7 +160,9 @@ void EarlyInit() {
     registry::Install(home, baseDir);
     net::Install();
     steam::Configure(ini);
-    if (IsIw3mp()) patches::Apply();
+    if (IsIw3mp()) {
+        patches::Apply();
+    }
     // Real pixels on scaled displays (125%, 150%): sharp image and a window that fits the monitor.
     SetProcessDPIAware();
     if (util::IniGet(ini, "borderless") == "1") overlay::SetBorderless(true);
@@ -203,6 +206,7 @@ void* WINAPI Direct3DCreate9(UINT sdk) {
     }
     using Fn = void*(WINAPI*)(UINT);
     void* d3d = reinterpret_cast<Fn>(Real("Direct3DCreate9"))(sdk);
+    if (d3d && IsIw3mp()) mac::VsyncOnce(d3d);
     if (d3d) overlay::OnDirect3DCreated(d3d);
     return d3d;
 }
