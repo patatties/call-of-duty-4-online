@@ -92,6 +92,31 @@ Elke release bevat ook `checksums.txt` (sha256sum-formaat: `<sha256> *<bestand>`
 
 `cod4-online-launcher.exe` is de launcher zonder icoon. De `cod4x`-regel zet de officiële CoD4x-client vast op versie en SHA-256; de launcher haalt hem van de CoD4x-releases zelf (wij verspreiden hem niet) en laadt hem alleen als de hash klopt. Uit te zetten in de pre-launcher. Releases maakt altijd een losse release-agent.
 
+### Mac-app (Call of Duty 4.app)
+
+Voor Macs met Apple silicon en macOS 27 of nieuwer. `mac/app/` is de bron van `Call of Duty 4.app`: een kleine starter zonder
+spelbestanden. Hij haalt eenmalig de runtime Mach9 op (naar `~/Library/Application Support/TwoFly`, gedeeld met TwoFly en
+Call of Duty 2.app) en start daarmee de gewone `Games/CoD4 MW Online/CoD4 MW 1.7.exe`, met hetzelfde startvenster en dezelfde
+updates als op Windows. De app staat in `GamesMac`, naast de map `Games`.
+
+Zet bij elke release ook deze drie bestanden erbij en neem ze op in `checksums.txt`:
+
+```powershell
+python mac\app\build.py --out build\mac-app
+```
+
+| Bestand uit `build\mac-app` | Waarvoor |
+|---|---|
+| `CoD4Online-mac-app.zip` | de app; TwoFly voor Mac zet hem klaar als het spel er staat |
+| `twofly-mac.json` | het manifest: runtime met SHA-256, pad van de exe, omgeving |
+| `cod4-mac-launcher.sh` | de starter; een geïnstalleerde app haalt hier een nieuwere op |
+
+De app kijkt bij elke start naar de laatste release. Is de `version` in `twofly-mac.json` hoger dan de zijne en kloppen de
+hashes met `checksums.txt`, dan gebruikt hij manifest en starter vanaf de volgende start. Ontbreken ze in een release, dan
+start hij gewoon. Verander je iets in `mac/app/`, verhoog dan `version` in `mac/app/twofly.json` (los van `VERSION`) en draai
+`tests\macpkg-test.ps1`. Het icoon van het spel hoort niet in deze repo of in een release: `--game-icon` is alleen voor een
+eigen kopie.
+
 Status: in ontwikkeling (versie in `VERSION`).
 
 ## Bouwen
