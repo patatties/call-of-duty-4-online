@@ -2,7 +2,7 @@
   "id": "call-of-duty-4",
   "title": "Call of Duty 4: Modern Warfare",
   "type": "mod",
-  "version": "0.5.3",
+  "version": "0.6.0",
   "requires_vanilla": {
     "files": [
       "iw3mp.exe"
