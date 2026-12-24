@@ -8,4 +8,7 @@ bool OnMac();
 // Gets the Direct3D object before the game makes its device with it. The first start with mtld3d (Mach9) turns vsync on, once.
 void VsyncOnce(void* d3d);
 
+// In-game mouse without a pointer jump per frame, see macmouse.cpp.
+void InstallMouse();
+
 }  // namespace mac

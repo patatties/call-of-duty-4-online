@@ -173,6 +173,7 @@ void EarlyInit() {
         g_testMode = true;
         EnableTestMode();
     } else {
+        if (IsIw3mp()) mac::InstallMouse();
         CreateThread(nullptr, 0, MuteLoop, nullptr, 0, nullptr);
     }
     MH_EnableHook(MH_ALL_HOOKS);
