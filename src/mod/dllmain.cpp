@@ -17,6 +17,7 @@
 #include "steam.h"
 #include "version.h"
 #include "vfs.h"
+#include "voice.h"
 
 namespace {
 
@@ -162,6 +163,7 @@ void EarlyInit() {
     steam::Configure(ini);
     if (IsIw3mp()) {
         patches::Apply();
+        voice::Install();
     }
     // Real pixels on scaled displays (125%, 150%): sharp image and a window that fits the monitor.
     SetProcessDPIAware();
