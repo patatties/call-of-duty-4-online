@@ -1,0 +1,2 @@
+# Call of Duty 4.app is built from these files byte for byte: LF line ends on every checkout (a CR breaks the launcher on macOS)
+mac/app/** text eol=lf
