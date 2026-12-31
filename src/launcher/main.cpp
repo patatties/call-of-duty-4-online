@@ -463,6 +463,9 @@ int Launch(const std::vector<std::wstring>& passArgs, const std::string& extraIn
         GetMonitorInfoW(MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY), &mi);
         const int w = mi.rcMonitor.right - mi.rcMonitor.left, h = mi.rcMonitor.bottom - mi.rcMonitor.top;
         cmd += L" +set r_fullscreen 0 +set r_mode " + std::to_wstring(w) + L"x" + std::to_wstring(h);
+    } else if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
+        // The game saved "windowed" while borderless was on. Without this it would now start in a window with a frame.
+        cmd += L" +set r_fullscreen 1";
     }
     for (const std::wstring& a : passArgs) cmd += L" " + QuoteArg(a);
 
