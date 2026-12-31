@@ -32,7 +32,7 @@ const GUID kCopy = {0x5D0F1B52, 0x6C1B, 0x4A55, {0x9C, 0x0E, 0x0C, 0x0D, 0x4F, 0
 IDirect3DDevice9* g_device = nullptr;  // only while it is a 9Ex device; not a reference
 
 struct Size {
-    UINT width, height, depth, levels;  // levels: the real number
+    UINT width, height, levels;  // levels: the real number
     D3DFORMAT format;
     D3DRESOURCETYPE type;
 };
@@ -92,23 +92,22 @@ CreateIbFn oCreateIb = nullptr;
 HRESULT Make(IDirect3DDevice9* d, const Size& s, UINT skip, DWORD usage, D3DPOOL pool, IDirect3DBaseTexture9** out) {
     *out = nullptr;
     if (pool == D3DPOOL_DEFAULT && TestFails(skip ? "smaller" : "texture")) return E_FAIL;
-    const UINT w = std::max(1u, s.width >> skip), h = std::max(1u, s.height >> skip), z = std::max(1u, s.depth >> skip), n = s.levels - skip;
+    const UINT w = std::max(1u, s.width >> skip), h = std::max(1u, s.height >> skip), n = s.levels - skip;
     if (s.type == D3DRTYPE_CUBETEXTURE) return oCreateCube(d, w, n, usage, s.format, pool, reinterpret_cast<IDirect3DCubeTexture9**>(out), nullptr);
-    if (s.type == D3DRTYPE_VOLUMETEXTURE) return oCreateVolume(d, w, h, z, n, usage, s.format, pool, reinterpret_cast<IDirect3DVolumeTexture9**>(out), nullptr);
     return oCreateTexture(d, w, h, n, usage, s.format, pool, reinterpret_cast<IDirect3DTexture9**>(out), nullptr);
 }
 
 void HookLocks(IDirect3DBaseTexture9* texture, D3DRESOURCETYPE type);
 
-HRESULT Create(IDirect3DDevice9* d, UINT width, UINT height, UINT depth, UINT levels, DWORD usage, D3DFORMAT format, D3DRESOURCETYPE type,
+HRESULT Create(IDirect3DDevice9* d, UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format, D3DRESOURCETYPE type,
                IDirect3DBaseTexture9** out) {
     UINT full = 1;
-    for (UINT n = std::max(width, std::max(height, depth)); n > 1; n /= 2) ++full;
-    const Size size{width, height, depth, levels ? std::min(levels, full) : full, format, type};
+    for (UINT n = std::max(width, height); n > 1; n /= 2) ++full;
+    const Size size{width, height, levels ? std::min(levels, full) : full, format, type};
     UINT skip = 0;
     HRESULT first = Make(d, size, 0, usage, D3DPOOL_DEFAULT, out), hr = first;
     if (FAILED(hr)) {
-        Log("beeld: textuur %ux%ux%u formaat %x mislukt: %08lx", width, height, depth, format, first);
+        Log("beeld: textuur %ux%u formaat %x mislukt: %08lx", width, height, format, first);
         static bool logged = false;
         if (!logged) LogMemory("bij de eerste mislukte textuur");
         logged = true;
@@ -144,21 +143,15 @@ HRESULT Create(IDirect3DDevice9* d, UINT width, UINT height, UINT depth, UINT le
 
 HRESULT WINAPI hkCreateTexture(IDirect3DDevice9* d, UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT f, D3DPOOL pool, IDirect3DTexture9** out, HANDLE* shared) {
     if (d == g_device && pool == D3DPOOL_MANAGED && out)
-        return Create(d, w, h, 1, levels, usage, f, D3DRTYPE_TEXTURE, reinterpret_cast<IDirect3DBaseTexture9**>(out));
+        return Create(d, w, h, levels, usage, f, D3DRTYPE_TEXTURE, reinterpret_cast<IDirect3DBaseTexture9**>(out));
     return oCreateTexture(d, w, h, levels, usage, f, pool, out, shared);
-}
-HRESULT WINAPI hkCreateVolume(IDirect3DDevice9* d, UINT w, UINT h, UINT z, UINT levels, DWORD usage, D3DFORMAT f, D3DPOOL pool, IDirect3DVolumeTexture9** out,
-                              HANDLE* shared) {
-    if (d == g_device && pool == D3DPOOL_MANAGED && out)
-        return Create(d, w, h, z, levels, usage, f, D3DRTYPE_VOLUMETEXTURE, reinterpret_cast<IDirect3DBaseTexture9**>(out));
-    return oCreateVolume(d, w, h, z, levels, usage, f, pool, out, shared);
 }
 HRESULT WINAPI hkCreateCube(IDirect3DDevice9* d, UINT edge, UINT levels, DWORD usage, D3DFORMAT f, D3DPOOL pool, IDirect3DCubeTexture9** out, HANDLE* shared) {
     if (d == g_device && pool == D3DPOOL_MANAGED && out)
-        return Create(d, edge, edge, 1, levels, usage, f, D3DRTYPE_CUBETEXTURE, reinterpret_cast<IDirect3DBaseTexture9**>(out));
+        return Create(d, edge, edge, levels, usage, f, D3DRTYPE_CUBETEXTURE, reinterpret_cast<IDirect3DBaseTexture9**>(out));
     return oCreateCube(d, edge, levels, usage, f, pool, out, shared);
 }
-// The game itself has no managed buffers; the font of the version text may have small ones.
+// The game has one volume texture here, a single black pixel, and no buffers; the font of the version text may have small ones.
 void Unmanage(IDirect3DDevice9* d, DWORD& usage, D3DPOOL& pool) {
     if (d != g_device || pool != D3DPOOL_MANAGED) return;
     pool = D3DPOOL_DEFAULT;
@@ -175,6 +168,11 @@ HRESULT Again(F make, const char* what, UINT length) {
     }
     if (FAILED(hr)) present::Avoid(what);
     return hr;
+}
+HRESULT WINAPI hkCreateVolume(IDirect3DDevice9* d, UINT w, UINT h, UINT z, UINT levels, DWORD usage, D3DFORMAT f, D3DPOOL pool, IDirect3DVolumeTexture9** out,
+                              HANDLE* shared) {
+    Unmanage(d, usage, pool);
+    return Again([&] { return TestFails("volume") ? E_FAIL : oCreateVolume(d, w, h, z, levels, usage, f, pool, out, shared); }, "volumetextuur", w);
 }
 HRESULT WINAPI hkCreateVb(IDirect3DDevice9* d, UINT length, DWORD usage, DWORD fvf, D3DPOOL pool, IDirect3DVertexBuffer9** out, HANDLE* shared) {
     Unmanage(d, usage, pool);
@@ -229,14 +227,10 @@ using LockFn = HRESULT(WINAPI*)(IDirect3DTexture9*, UINT, D3DLOCKED_RECT*, const
 using UnlockFn = HRESULT(WINAPI*)(IDirect3DTexture9*, UINT);
 using CubeLockFn = HRESULT(WINAPI*)(IDirect3DCubeTexture9*, D3DCUBEMAP_FACES, UINT, D3DLOCKED_RECT*, const RECT*, DWORD);
 using CubeUnlockFn = HRESULT(WINAPI*)(IDirect3DCubeTexture9*, D3DCUBEMAP_FACES, UINT);
-using BoxLockFn = HRESULT(WINAPI*)(IDirect3DVolumeTexture9*, UINT, D3DLOCKED_BOX*, const D3DBOX*, DWORD);
-using BoxUnlockFn = HRESULT(WINAPI*)(IDirect3DVolumeTexture9*, UINT);
 LockFn oLock = nullptr;
 UnlockFn oUnlock = nullptr;
 CubeLockFn oCubeLock = nullptr;
 CubeUnlockFn oCubeUnlock = nullptr;
-BoxLockFn oBoxLock = nullptr;
-BoxUnlockFn oBoxUnlock = nullptr;
 
 struct Held {
     Copy* c;
@@ -297,32 +291,6 @@ HRESULT WINAPI hkCubeUnlock(IDirect3DCubeTexture9* t, D3DCUBEMAP_FACES face, UIN
     Written(h.c);
     return D3D_OK;
 }
-HRESULT WINAPI hkBoxLock(IDirect3DVolumeTexture9* t, UINT level, D3DLOCKED_BOX* out, const D3DBOX* box, DWORD flags) {
-    Held h(CopyOf(t));
-    if (!h.c) return oBoxLock(t, level, out, box, flags);
-    Locked l(&h.c->lock);
-    if (!Memory(h.c)) return E_OUTOFMEMORY;
-    return oBoxLock(static_cast<IDirect3DVolumeTexture9*>(h.c->memory), level, out, box, flags & ~kNotForMemory);
-}
-HRESULT WINAPI hkBoxUnlock(IDirect3DVolumeTexture9* t, UINT level) {
-    Held h(CopyOf(t));
-    if (!h.c) return oBoxUnlock(t, level);
-    Locked l(&h.c->lock);
-    if (!h.c->memory) return D3DERR_INVALIDCALL;
-    HRESULT hr = oBoxUnlock(static_cast<IDirect3DVolumeTexture9*>(h.c->memory), level);
-    if (FAILED(hr)) return hr;
-    Written(h.c);
-    // Direct3D copies volumes only as a whole: once every level is there.
-    if (h.c->memory && !h.c->skip && h.c->written >= h.c->size.levels) {
-        t->AddDirtyBox(nullptr);
-        static_cast<IDirect3DVolumeTexture9*>(h.c->memory)->AddDirtyBox(nullptr);
-        IDirect3DDevice9* d = g_device;
-        hr = d ? (TestFails("update") ? E_FAIL : d->UpdateTexture(h.c->memory, t)) : D3D_OK;
-        if (FAILED(hr)) Failed(hr, "volumetextuur vullen");
-    }
-    return D3D_OK;
-}
-
 void Hook(void* target, void* with, void** original) {
     const MH_STATUS made = MH_CreateHook(target, with, original);
     if (made != MH_OK || MH_EnableHook(target) != MH_OK) Log("beeld: haak mislukt (%s)", MH_StatusToString(made));
@@ -338,9 +306,6 @@ void HookLocks(IDirect3DBaseTexture9* texture, D3DRESOURCETYPE type) {
     } else if (type == D3DRTYPE_CUBETEXTURE && !oCubeLock) {
         Hook(vt[19], reinterpret_cast<void*>(&hkCubeLock), reinterpret_cast<void**>(&oCubeLock));
         Hook(vt[20], reinterpret_cast<void*>(&hkCubeUnlock), reinterpret_cast<void**>(&oCubeUnlock));
-    } else if (type == D3DRTYPE_VOLUMETEXTURE && !oBoxLock) {
-        Hook(vt[19], reinterpret_cast<void*>(&hkBoxLock), reinterpret_cast<void**>(&oBoxLock));
-        Hook(vt[20], reinterpret_cast<void*>(&hkBoxUnlock), reinterpret_cast<void**>(&oBoxUnlock));
     }
     ReleaseSRWLockExclusive(&once);
 }
@@ -376,6 +341,13 @@ void LogMemory(const char* when) {
         at = reinterpret_cast<uintptr_t>(m.BaseAddress) + static_cast<unsigned long long>(m.RegionSize);
     }
     Log("geheugen %s: %u MB adresruimte vrij, grootste blok %u MB", when, static_cast<unsigned>(open >> 20), static_cast<unsigned>(largest >> 20));
+}
+
+void Forget() {
+    // A texture that is still selected for drawing stays alive as long as the device, and its copy keeps the device alive.
+    for (DWORD i = 0; g_device && i < 16; ++i) g_device->SetTexture(i, nullptr);
+    for (DWORD i = 0; g_device && i < 4; ++i) g_device->SetTexture(D3DVERTEXTEXTURESAMPLER0 + i, nullptr);
+    g_device = nullptr;
 }
 
 void OnDevice(IDirect3DDevice9* device) {

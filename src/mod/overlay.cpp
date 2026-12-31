@@ -206,6 +206,7 @@ decltype(&DestroyWindow) oDestroyWindow;
 BOOL WINAPI hkDestroyWindow(HWND wnd) {
     if (wnd && wnd == g_window) {
         DropFont();
+        managed::Forget();
         present::Forget();
         g_window = nullptr;
     }

@@ -8,6 +8,8 @@ namespace managed {
 
 // After every CreateDevice. Without 9Ex the device has managed textures of its own and nothing changes.
 void OnDevice(IDirect3DDevice9* device);
+// The game is about to let go of its device.
+void Forget();
 // A number to fill in for a failed call; test runs only: COD4ONLINE_TEST_FAIL=<call>:<first>[-<last>][,...]
 bool TestFails(const char* call);
 // One line in mod.log with the free address space of the game.
