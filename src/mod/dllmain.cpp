@@ -171,9 +171,9 @@ void EarlyInit() {
     }
     // Real pixels on scaled displays (125%, 150%): sharp image and a window that fits the monitor.
     SetProcessDPIAware();
+    present::SetHome(home);
     if (util::IniGet(ini, "borderless") == "1") {
         overlay::SetBorderless(true);
-        present::SetBorderless(IsIw3mp());
     }
     wchar_t test[8] = {};
     if (GetEnvironmentVariableW(L"COD4ONLINE_TESTMODE", test, 8) && test[0] == L'1') {
@@ -201,30 +201,29 @@ void LateInit() {
 
 extern "C" {
 
-void* WINAPI Direct3DCreate9(UINT sdk) {
+IDirect3D9* WINAPI Direct3DCreate9(UINT sdk) {
     LateInit();
-    if (g_testMode || present::WantsEx()) {
-        // The borderless window needs it for flip presentation. And on an invisible test desktop a plain Direct3D 9 device can fail with D3DERR_NOTAVAILABLE
+    if (g_testMode) {
+        // On an invisible test desktop a plain Direct3D 9 device can fail with D3DERR_NOTAVAILABLE
         // (depends on the active GPU / display mode). The Ex variant has no such problem and the
         // game only uses the IDirect3D9 part of the interface (same approach as swat-4-online).
         using ExFn = HRESULT(WINAPI*)(UINT, void**);
         void* ex = nullptr;
         if (SUCCEEDED(reinterpret_cast<ExFn>(Real("Direct3DCreate9Ex"))(sdk, &ex)) && ex) {
-            overlay::SetEx(true);
             overlay::OnDirect3DCreated(ex);
-            return ex;
+            return static_cast<IDirect3D9*>(ex);
         }
     }
     using Fn = void*(WINAPI*)(UINT);
     void* d3d = reinterpret_cast<Fn>(Real("Direct3DCreate9"))(sdk);
     if (d3d && IsIw3mp()) mac::VsyncOnce(d3d);
     if (d3d) overlay::OnDirect3DCreated(d3d);
-    return d3d;
+    return static_cast<IDirect3D9*>(d3d);
 }
 
-HRESULT WINAPI Direct3DCreate9Ex(UINT sdk, void** out) {
+HRESULT WINAPI Direct3DCreate9Ex(UINT sdk, IDirect3D9Ex** out) {
     LateInit();
-    using Fn = HRESULT(WINAPI*)(UINT, void**);
+    using Fn = HRESULT(WINAPI*)(UINT, IDirect3D9Ex**);
     return reinterpret_cast<Fn>(Real("Direct3DCreate9Ex"))(sdk, out);
 }
 
