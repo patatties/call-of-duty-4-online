@@ -171,7 +171,7 @@ void EarlyInit() {
     }
     // Real pixels on scaled displays (125%, 150%): sharp image and a window that fits the monitor.
     SetProcessDPIAware();
-    present::SetCache(home + L"\\cache");
+    present::SetHome(home);
     if (util::IniGet(ini, "borderless") == "1") {
         overlay::SetBorderless(true);
     }

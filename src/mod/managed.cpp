@@ -44,6 +44,7 @@ struct Copy : IUnknown {
     Size size{};
     UINT skip = 0;                             // the texture on the card misses this many of the largest levels
     IDirect3DBaseTexture9* memory = nullptr;   // system memory, made at the first lock
+    void* spare = nullptr;                     // see Spare
     CRITICAL_SECTION lock;
     UINT written = 0;
     LONG refs = 1;
@@ -51,6 +52,7 @@ struct Copy : IUnknown {
     Copy() { InitializeCriticalSection(&lock); }
     virtual ~Copy() {
         if (memory) memory->Release();
+        std::free(spare);
         DeleteCriticalSection(&lock);
     }
     HRESULT WINAPI QueryInterface(REFIID, void** out) override {
@@ -212,6 +214,19 @@ void Failed(HRESULT hr, const char* what) {
     present::Avoid(what);
 }
 
+// No copy to be had: the game writes without looking at the result of a lock, so it gets some memory that goes nowhere.
+HRESULT Spare(Copy* c, UINT level, D3DLOCKED_RECT* out) {
+    const UINT w = std::max(1u, c->size.width >> level), h = std::max(1u, c->size.height >> level);
+    const D3DFORMAT f = c->size.format;
+    const bool blocks = Compressed(f);
+    const UINT bytes = blocks ? (f == D3DFMT_DXT1 ? 8 : 16) : f == D3DFMT_L8 || f == D3DFMT_A8 ? 1 : f == D3DFMT_A8L8 ? 2 : f == D3DFMT_A8R8G8B8 || f == D3DFMT_X8R8G8B8 ? 4 : 16;
+    out->Pitch = static_cast<INT>((blocks ? (w + 3) / 4 : w) * bytes);
+    std::free(c->spare);
+    out->pBits = c->spare = std::calloc(blocks ? (h + 3) / 4 : h, out->Pitch);
+    Failed(E_OUTOFMEMORY, "kopie van een textuur");
+    return c->spare ? D3D_OK : E_OUTOFMEMORY;
+}
+
 HRESULT Upload(IDirect3DSurface9* from, IDirect3DSurface9* to) {
     IDirect3DDevice9* d = g_device;
     if (!d) return D3D_OK;
@@ -245,14 +260,14 @@ HRESULT WINAPI hkLock(IDirect3DTexture9* t, UINT level, D3DLOCKED_RECT* out, con
     Held h(CopyOf(t));
     if (!h.c) return oLock(t, level, out, rect, flags);
     Locked l(&h.c->lock);
-    if (!Memory(h.c)) return E_OUTOFMEMORY;
+    if (!Memory(h.c)) return Spare(h.c, level, out);
     return oLock(static_cast<IDirect3DTexture9*>(h.c->memory), level, out, rect, flags & ~kNotForMemory);
 }
 HRESULT WINAPI hkUnlock(IDirect3DTexture9* t, UINT level) {
     Held h(CopyOf(t));
     if (!h.c) return oUnlock(t, level);
     Locked l(&h.c->lock);
-    if (!h.c->memory) return D3DERR_INVALIDCALL;
+    if (!h.c->memory) return h.c->spare ? D3D_OK : D3DERR_INVALIDCALL;
     auto* memory = static_cast<IDirect3DTexture9*>(h.c->memory);
     HRESULT hr = oUnlock(memory, level);
     if (FAILED(hr)) return hr;
@@ -270,14 +285,14 @@ HRESULT WINAPI hkCubeLock(IDirect3DCubeTexture9* t, D3DCUBEMAP_FACES face, UINT 
     Held h(CopyOf(t));
     if (!h.c) return oCubeLock(t, face, level, out, rect, flags);
     Locked l(&h.c->lock);
-    if (!Memory(h.c)) return E_OUTOFMEMORY;
+    if (!Memory(h.c)) return Spare(h.c, level, out);
     return oCubeLock(static_cast<IDirect3DCubeTexture9*>(h.c->memory), face, level, out, rect, flags & ~kNotForMemory);
 }
 HRESULT WINAPI hkCubeUnlock(IDirect3DCubeTexture9* t, D3DCUBEMAP_FACES face, UINT level) {
     Held h(CopyOf(t));
     if (!h.c) return oCubeUnlock(t, face, level);
     Locked l(&h.c->lock);
-    if (!h.c->memory) return D3DERR_INVALIDCALL;
+    if (!h.c->memory) return h.c->spare ? D3D_OK : D3DERR_INVALIDCALL;
     auto* memory = static_cast<IDirect3DCubeTexture9*>(h.c->memory);
     HRESULT hr = oCubeUnlock(memory, face, level);
     if (FAILED(hr)) return hr;

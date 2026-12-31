@@ -7,7 +7,8 @@
 
 namespace present {
 
-void SetCache(const std::wstring& folder);
+// Where the note of Avoid goes.
+void SetHome(const std::wstring& folder);
 // Wine, so also the Mac app: shows frames in its own way, nothing here does anything there.
 bool Wine();
 

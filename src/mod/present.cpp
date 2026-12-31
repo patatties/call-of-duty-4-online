@@ -254,8 +254,8 @@ HRESULT Dress(IDirect3DDevice9* device, const D3DPRESENT_PARAMETERS& game) {
     return hr;
 }
 
-std::wstring g_cache;
-std::wstring AvoidFile() { return g_cache + L"\\gewoon-beeld.txt"; }
+std::wstring g_home;
+std::wstring AvoidFile() { return g_home + L"\\gewoon-beeld.txt"; }
 bool Avoided() { return g_avoid || util::ReadTextFile(AvoidFile()).rfind(COD4ONLINE_VERSION " ", 0) == 0; }
 
 IDirect3DDevice9* Flipped(UINT adapter, D3DDEVTYPE type, HWND window, DWORD flags, const D3DPRESENT_PARAMETERS& game) {
@@ -288,7 +288,7 @@ IDirect3DDevice9* Flipped(UINT adapter, D3DDEVTYPE type, HWND window, DWORD flag
 
 }  // namespace
 
-void SetCache(const std::wstring& folder) { g_cache = folder; }
+void SetHome(const std::wstring& folder) { g_home = folder; }
 
 bool Wine() {
     static const bool wine = GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") != nullptr;
