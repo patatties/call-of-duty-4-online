@@ -416,6 +416,15 @@ int Launch(const std::vector<std::wstring>& passArgs, const std::string& extraIn
         }
     }
 
+    // Only a genuinely empty Windows installation. An unreadable profile is not a new one.
+    auto absent = [](const std::wstring& path) {
+        if (GetFileAttributesW(path.c_str()) != INVALID_FILE_ATTRIBUTES) return false;
+        DWORD e = GetLastError();
+        return e == ERROR_FILE_NOT_FOUND || e == ERROR_PATH_NOT_FOUND;
+    };
+    const bool fresh = !GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version") &&
+                       absent(myGames + L"\\players\\profiles") &&
+                       absent(myGames + L"\\cod4x\\CallofDuty4MW\\players\\profiles");
     std::wstring gameExe = cacheDir + L"\\iw3mp.exe";
     EnsureLargeAddressAware(gameExe);
     if (!GameRunning(gameExe)) {
@@ -466,6 +475,21 @@ int Launch(const std::vector<std::wstring>& passArgs, const std::string& extraIn
     } else if (!GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "wine_get_version")) {
         // The game saved "windowed" while borderless was on. Without this it would now start in a window with a frame.
         cmd += L" +set r_fullscreen 1";
+    }
+    if (fresh) {
+        auto supplied = [&](const wchar_t* name) {
+            for (const auto& a : passArgs)
+                if (!_wcsicmp(a.c_str(), name)) return true;
+            return false;
+        };
+        if (!supplied(L"r_vsync")) cmd += L" +set r_vsync 1";
+        DEVMODEW mode{};
+        mode.dmSize = sizeof(mode);
+        if (!supplied(L"r_displayRefresh") && !supplied(L"r_mode") &&
+            EnumDisplaySettingsW(nullptr, ENUM_CURRENT_SETTINGS, &mode) && mode.dmDisplayFrequency >= 24) {
+            cmd += L" +set r_displayRefresh " + QuoteArg(std::to_wstring(mode.dmDisplayFrequency) + L" Hz");
+        }
+        util::Log(L"launcher", "eerste Windows-start: schermstand, expliciete keuzes gaan voor");
     }
     for (const std::wstring& a : passArgs) cmd += L" " + QuoteArg(a);
 
