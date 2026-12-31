@@ -13,6 +13,7 @@
 #include "../common/util.h"
 #include "cod4x.h"
 #include "net.h"
+#include "present.h"
 #include "steam.h"
 #include "version.h"
 
@@ -73,9 +74,9 @@ void EnsureFont(void* device) {
     }
 }
 
-// A device created through Direct3DCreate9Ex has no managed pool. In test mode the game's
+// A device created through Direct3DCreate9Ex has no managed pool. There the game's
 // managed textures/buffers move to the default pool (dynamic); behaviour is the same.
-bool g_testEx = false;
+bool g_ex = false;
 void Unmanage(DWORD& usage, D3DPOOL& pool) {
     if (pool != D3DPOOL_MANAGED) return;
     pool = D3DPOOL_DEFAULT;
@@ -243,7 +244,14 @@ HWND g_window = nullptr;
 
 HRESULT WINAPI hkReset(void* device, void* params) {
     FontCall(kFontOnLostDevice);
-    HRESULT hr = oReset(device, params);
+    D3DPRESENT_PARAMETERS flip{};
+    HRESULT hr = D3DERR_INVALIDCALL;
+    const bool tryFlip = params && present::Adjust(params, &flip);
+    if (tryFlip) hr = oReset(device, &flip);
+    if (FAILED(hr)) {
+        if (tryFlip) present::Off();
+        hr = oReset(device, params);
+    }
     if (SUCCEEDED(hr)) FontCall(kFontOnResetDevice);
     if (SUCCEEDED(hr) && g_borderless && PresentWindowed(params)) ApplyBorderless(PresentWindow(params, g_window));
     return hr;
@@ -251,9 +259,17 @@ HRESULT WINAPI hkReset(void* device, void* params) {
 
 HRESULT WINAPI hkCreateDevice(void* d3d, UINT adapter, DWORD type, HWND wnd, DWORD flags, void* params,
                               void** device) {
-    HRESULT hr = oCreateDevice(d3d, adapter, type, wnd, flags, params, device);
+    D3DPRESENT_PARAMETERS flip{};
+    HRESULT hr = D3DERR_INVALIDCALL;
+    const bool tryFlip = params && present::Adjust(params, &flip);
+    if (tryFlip) hr = oCreateDevice(d3d, adapter, type, wnd, flags, &flip, device);
+    if (FAILED(hr)) {
+        if (tryFlip) present::Off();
+        hr = oCreateDevice(d3d, adapter, type, wnd, flags, params, device);
+    }
     if (SUCCEEDED(hr)) g_window = PresentWindow(params, wnd);
     if (SUCCEEDED(hr) && g_borderless && PresentWindowed(params)) ApplyBorderless(g_window);
+    if (SUCCEEDED(hr) && device && *device) present::OnDevice(*device, g_window);
     if (SUCCEEDED(hr) && device && *device && !g_deviceHooked) {
         g_deviceHooked = true;
         void** vt = VTable(*device);
@@ -261,7 +277,7 @@ HRESULT WINAPI hkCreateDevice(void* d3d, UINT adapter, DWORD type, HWND wnd, DWO
         MH_CreateHook(vt[kDevReset], reinterpret_cast<LPVOID>(&hkReset), reinterpret_cast<LPVOID*>(&oReset));
         MH_EnableHook(vt[kDevEndScene]);
         MH_EnableHook(vt[kDevReset]);
-        if (g_testEx) {
+        if (g_ex) {
             MH_CreateHook(vt[kDevCreateTexture], reinterpret_cast<LPVOID>(&hkCreateTexture), reinterpret_cast<LPVOID*>(&oCreateTexture));
             MH_CreateHook(vt[kDevCreateVolume], reinterpret_cast<LPVOID>(&hkCreateVolume), reinterpret_cast<LPVOID*>(&oCreateVolume));
             MH_CreateHook(vt[kDevCreateCube], reinterpret_cast<LPVOID>(&hkCreateCube), reinterpret_cast<LPVOID*>(&oCreateCube));
@@ -281,7 +297,7 @@ HRESULT WINAPI hkCreateDevice(void* d3d, UINT adapter, DWORD type, HWND wnd, DWO
 }  // namespace
 
 void SetBorderless(bool on) { g_borderless = on; }
-void SetTestEx(bool on) { g_testEx = on; }
+void SetEx(bool on) { g_ex = on; }
 
 void OnDirect3DCreated(void* d3d) {
     static bool hooked = false;

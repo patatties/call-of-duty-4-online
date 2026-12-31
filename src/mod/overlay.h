@@ -10,7 +10,7 @@ void OnDirect3DCreated(void* d3d);
 // then instant and never loses the Direct3D device.
 void SetBorderless(bool on);
 
-// Test mode only: the device comes from Direct3DCreate9Ex (no managed pool).
-void SetTestEx(bool on);
+// The device comes from Direct3DCreate9Ex (no managed pool).
+void SetEx(bool on);
 
 }  // namespace overlay
