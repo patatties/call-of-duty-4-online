@@ -11,6 +11,7 @@
 
 #include "../../third_party/minhook/include/MinHook.h"
 #include "../common/util.h"
+#include "framelimit.h"
 
 namespace present {
 namespace {
@@ -109,6 +110,7 @@ void Off() {
 
 void OnDevice(void* device, HWND window) {
     g_window = window;
+    if (g_wait) framelimit::AboveRefreshOnce(window);
     IDirect3DSwapChain9* chain = nullptr;
     if (oPresent || !WantsEx() || FAILED(static_cast<IDirect3DDevice9*>(device)->GetSwapChain(0, &chain))) return;
     void* target = (*reinterpret_cast<void***>(chain))[3];
