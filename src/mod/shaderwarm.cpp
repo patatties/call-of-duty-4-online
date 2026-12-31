@@ -304,7 +304,10 @@ void WarmUp::Run() {
     for (const Material* m : materials) {
         const TechniqueSet* set = m && m->set ? m->set->remapped : nullptr;
         if (!set || !m->stateBitsTable) continue;
-        for (int type = 4; type <= 20; ++type) Draw(m, set, type);
+        // Include dynamic lights (21 spot, 22 omni, 23 shadowed spot). Their
+        // INVDESTALPHA/ONE passes first appear on shots and explosions, not
+        // necessarily on the surfaces lit while the map is loading.
+        for (int type = 4; type <= 23; ++type) Draw(m, set, type);
     }
     g_warming = false;
 
