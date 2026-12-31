@@ -15,6 +15,7 @@
 #include "patches.h"
 #include "registry.h"
 #include "steam.h"
+#include "threads.h"
 #include "version.h"
 #include "vfs.h"
 #include "voice.h"
@@ -164,6 +165,7 @@ void EarlyInit() {
     if (IsIw3mp()) {
         patches::Apply();
         voice::Install();
+        threads::Install();
     }
     // Real pixels on scaled displays (125%, 150%): sharp image and a window that fits the monitor.
     SetProcessDPIAware();
