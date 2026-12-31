@@ -14,6 +14,7 @@
 #include "overlay.h"
 #include "patches.h"
 #include "registry.h"
+#include "shaderwarm.h"
 #include "steam.h"
 #include "version.h"
 #include "vfs.h"
@@ -174,6 +175,7 @@ void EarlyInit() {
         EnableTestMode();
     } else {
         if (IsIw3mp()) mac::InstallMouse();
+        if (IsIw3mp()) shaderwarm::Install();
         CreateThread(nullptr, 0, MuteLoop, nullptr, 0, nullptr);
     }
     MH_EnableHook(MH_ALL_HOOKS);
