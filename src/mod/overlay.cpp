@@ -12,6 +12,7 @@
 #include "../../third_party/minhook/include/MinHook.h"
 #include "../common/util.h"
 #include "cod4x.h"
+#include "managed.h"
 #include "net.h"
 #include "present.h"
 #include "steam.h"
@@ -25,11 +26,6 @@ constexpr int kD3DCreateDevice = 16;
 constexpr int kDevReset = 16;
 constexpr int kDevEndScene = 42;
 constexpr int kDevGetViewport = 48;
-constexpr int kDevCreateTexture = 23;
-constexpr int kDevCreateVolume = 24;
-constexpr int kDevCreateCube = 25;
-constexpr int kDevCreateVb = 26;
-constexpr int kDevCreateIb = 27;
 constexpr int kFontRelease = 2;
 constexpr int kFontDrawTextW = 15;
 constexpr int kFontOnLostDevice = 16;
@@ -72,48 +68,6 @@ void EnsureFont(void* device) {
         g_fontFailed = true;
         util::Log(L"mod", "overlay: geen D3DX-font, versienummer niet zichtbaar");
     }
-}
-
-// A device created through Direct3DCreate9Ex has no managed pool. There the game's
-// managed textures/buffers move to the default pool (dynamic); behaviour is the same.
-bool g_ex = false;
-void Unmanage(DWORD& usage, D3DPOOL& pool) {
-    if (pool != D3DPOOL_MANAGED) return;
-    pool = D3DPOOL_DEFAULT;
-    usage |= D3DUSAGE_DYNAMIC;
-}
-using CreateTextureFn = HRESULT(WINAPI*)(void*, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, void**, HANDLE*);
-CreateTextureFn oCreateTexture = nullptr;
-HRESULT WINAPI hkCreateTexture(void* d, UINT w, UINT h, UINT levels, DWORD usage, D3DFORMAT fmt, D3DPOOL pool,
-                               void** out, HANDLE* shared) {
-    Unmanage(usage, pool);
-    return oCreateTexture(d, w, h, levels, usage, fmt, pool, out, shared);
-}
-using CreateVolumeFn = HRESULT(WINAPI*)(void*, UINT, UINT, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, void**, HANDLE*);
-CreateVolumeFn oCreateVolume = nullptr;
-HRESULT WINAPI hkCreateVolume(void* d, UINT w, UINT h, UINT depth, UINT levels, DWORD usage, D3DFORMAT fmt,
-                              D3DPOOL pool, void** out, HANDLE* shared) {
-    Unmanage(usage, pool);
-    return oCreateVolume(d, w, h, depth, levels, usage, fmt, pool, out, shared);
-}
-using CreateCubeFn = HRESULT(WINAPI*)(void*, UINT, UINT, DWORD, D3DFORMAT, D3DPOOL, void**, HANDLE*);
-CreateCubeFn oCreateCube = nullptr;
-HRESULT WINAPI hkCreateCube(void* d, UINT edge, UINT levels, DWORD usage, D3DFORMAT fmt, D3DPOOL pool, void** out,
-                            HANDLE* shared) {
-    Unmanage(usage, pool);
-    return oCreateCube(d, edge, levels, usage, fmt, pool, out, shared);
-}
-using CreateBufferFn = HRESULT(WINAPI*)(void*, UINT, DWORD, DWORD, D3DPOOL, void**, HANDLE*);
-CreateBufferFn oCreateVb = nullptr;
-HRESULT WINAPI hkCreateVb(void* d, UINT length, DWORD usage, DWORD fvf, D3DPOOL pool, void** out, HANDLE* shared) {
-    Unmanage(usage, pool);
-    return oCreateVb(d, length, usage, fvf, pool, out, shared);
-}
-using CreateIbFn = HRESULT(WINAPI*)(void*, UINT, DWORD, DWORD, D3DPOOL, void**, HANDLE*);
-CreateIbFn oCreateIb = nullptr;
-HRESULT WINAPI hkCreateIb(void* d, UINT length, DWORD usage, DWORD fmt, D3DPOOL pool, void** out, HANDLE* shared) {
-    Unmanage(usage, pool);
-    return oCreateIb(d, length, usage, fmt, pool, out, shared);
 }
 
 // Test mode only: COD4ONLINE_TEST_SHOT=<file.bmp> saves the back buffer once, after
@@ -242,62 +196,77 @@ void ApplyBorderless(HWND wnd) {
 
 HWND g_window = nullptr;
 
+// The font keeps its device alive, with all its memory. The game takes its window away just before it lets go of the device
+// (0x5f4d9a; CoD4x does the same), so that is when the font has to go.
+void DropFont() {
+    FontCall(kFontRelease);
+    g_font = nullptr;
+}
+decltype(&DestroyWindow) oDestroyWindow;
+BOOL WINAPI hkDestroyWindow(HWND wnd) {
+    if (wnd && wnd == g_window) {
+        DropFont();
+        present::Forget();
+        g_window = nullptr;
+    }
+    return oDestroyWindow(wnd);
+}
+
 HRESULT WINAPI hkReset(void* device, void* params) {
     FontCall(kFontOnLostDevice);
-    D3DPRESENT_PARAMETERS flip{};
-    HRESULT hr = D3DERR_INVALIDCALL;
-    const bool tryFlip = params && present::Adjust(params, &flip);
-    if (tryFlip) hr = oReset(device, &flip);
-    if (FAILED(hr)) {
-        if (tryFlip) present::Off();
-        hr = oReset(device, params);
-    }
+    auto* dev = static_cast<IDirect3DDevice9*>(device);
+    auto* game = static_cast<D3DPRESENT_PARAMETERS*>(params);
+    D3DPRESENT_PARAMETERS changed{};
+    HRESULT hr = oReset(device, present::BeforeReset(dev, game, &changed));
+    present::AfterReset(dev, game, hr);
     if (SUCCEEDED(hr)) FontCall(kFontOnResetDevice);
     if (SUCCEEDED(hr) && g_borderless && PresentWindowed(params)) ApplyBorderless(PresentWindow(params, g_window));
     return hr;
 }
 
+struct Asked {
+    void* d3d;
+    UINT adapter;
+    DWORD type;
+    HWND wnd;
+    DWORD flags;
+};
+HRESULT MakePlain(void* context, D3DPRESENT_PARAMETERS* params, IDirect3DDevice9** device) {
+    const auto& a = *static_cast<Asked*>(context);
+    return oCreateDevice(a.d3d, a.adapter, a.type, a.wnd, a.flags, params, reinterpret_cast<void**>(device));
+}
+
 HRESULT WINAPI hkCreateDevice(void* d3d, UINT adapter, DWORD type, HWND wnd, DWORD flags, void* params,
                               void** device) {
-    D3DPRESENT_PARAMETERS flip{};
-    HRESULT hr = D3DERR_INVALIDCALL;
-    const bool tryFlip = params && present::Adjust(params, &flip);
-    if (tryFlip) hr = oCreateDevice(d3d, adapter, type, wnd, flags, &flip, device);
-    if (FAILED(hr)) {
-        if (tryFlip) present::Off();
-        hr = oCreateDevice(d3d, adapter, type, wnd, flags, params, device);
-    }
-    if (SUCCEEDED(hr)) g_window = PresentWindow(params, wnd);
-    if (SUCCEEDED(hr) && g_borderless && PresentWindowed(params)) ApplyBorderless(g_window);
-    if (SUCCEEDED(hr) && device && *device) present::OnDevice(*device, g_window);
-    if (SUCCEEDED(hr) && device && *device && !g_deviceHooked) {
+    if (!params || !device) return oCreateDevice(d3d, adapter, type, wnd, flags, params, device);
+    if (!present::Wine()) DropFont();
+    Asked asked{d3d, adapter, type, wnd, flags};
+    HRESULT hr = present::Create(adapter, static_cast<D3DDEVTYPE>(type), PresentWindow(params, wnd), flags, static_cast<D3DPRESENT_PARAMETERS*>(params),
+                                 reinterpret_cast<IDirect3DDevice9**>(device), MakePlain, &asked);
+    if (FAILED(hr) || !*device) return hr;
+    g_window = PresentWindow(params, wnd);
+    if (g_borderless && PresentWindowed(params)) ApplyBorderless(g_window);
+    managed::OnDevice(static_cast<IDirect3DDevice9*>(*device));
+    if (!g_deviceHooked) {
         g_deviceHooked = true;
         void** vt = VTable(*device);
         MH_CreateHook(vt[kDevEndScene], reinterpret_cast<LPVOID>(&hkEndScene), reinterpret_cast<LPVOID*>(&oEndScene));
         MH_CreateHook(vt[kDevReset], reinterpret_cast<LPVOID>(&hkReset), reinterpret_cast<LPVOID*>(&oReset));
         MH_EnableHook(vt[kDevEndScene]);
         MH_EnableHook(vt[kDevReset]);
-        if (g_ex) {
-            MH_CreateHook(vt[kDevCreateTexture], reinterpret_cast<LPVOID>(&hkCreateTexture), reinterpret_cast<LPVOID*>(&oCreateTexture));
-            MH_CreateHook(vt[kDevCreateVolume], reinterpret_cast<LPVOID>(&hkCreateVolume), reinterpret_cast<LPVOID*>(&oCreateVolume));
-            MH_CreateHook(vt[kDevCreateCube], reinterpret_cast<LPVOID>(&hkCreateCube), reinterpret_cast<LPVOID*>(&oCreateCube));
-            MH_CreateHook(vt[kDevCreateVb], reinterpret_cast<LPVOID>(&hkCreateVb), reinterpret_cast<LPVOID*>(&oCreateVb));
-            MH_CreateHook(vt[kDevCreateIb], reinterpret_cast<LPVOID>(&hkCreateIb), reinterpret_cast<LPVOID*>(&oCreateIb));
-            MH_EnableHook(vt[kDevCreateTexture]);
-            MH_EnableHook(vt[kDevCreateVolume]);
-            MH_EnableHook(vt[kDevCreateCube]);
-            MH_EnableHook(vt[kDevCreateVb]);
-            MH_EnableHook(vt[kDevCreateIb]);
+        if (!present::Wine()) {
+            void* destroy = reinterpret_cast<void*>(GetProcAddress(GetModuleHandleW(L"user32.dll"), "DestroyWindow"));
+            MH_CreateHook(destroy, reinterpret_cast<LPVOID>(&hkDestroyWindow), reinterpret_cast<LPVOID*>(&oDestroyWindow));
+            MH_EnableHook(destroy);
         }
-        steam::SetWindow(wnd);
     }
+    steam::SetWindow(wnd);
     return hr;
 }
 
 }  // namespace
 
 void SetBorderless(bool on) { g_borderless = on; }
-void SetEx(bool on) { g_ex = on; }
 
 void OnDirect3DCreated(void* d3d) {
     static bool hooked = false;
