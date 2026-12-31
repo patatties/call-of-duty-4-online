@@ -25,6 +25,10 @@ std::mutex g_lock;
 
 decltype(&RegOpenKeyExA) oRegOpenKeyExA;
 decltype(&RegOpenKeyExW) oRegOpenKeyExW;
+decltype(&RegOpenKeyA) oRegOpenKeyA;
+decltype(&RegOpenKeyW) oRegOpenKeyW;
+decltype(&RegCreateKeyA) oRegCreateKeyA;
+decltype(&RegCreateKeyW) oRegCreateKeyW;
 decltype(&RegCreateKeyExA) oRegCreateKeyExA;
 decltype(&RegCreateKeyExW) oRegCreateKeyExW;
 decltype(&RegQueryValueExA) oRegQueryValueExA;
@@ -46,6 +50,35 @@ std::string LowerA(const char* s) {
 
 std::string LoadKey() { return cdkey::Load(g_home); }
 
+// Where the game asked for its key: it gets the fake key, and this is the place of the real one.
+HKEY g_askedRoot;
+std::string g_askedPath;
+
+HKEY Fake(HKEY root, const std::string& path) {
+    std::lock_guard<std::mutex> lock(g_lock);
+    g_askedRoot = root, g_askedPath = path;
+    return kFakeKey;
+}
+
+// The key for the game: the one of cdkey.dat. Only when there is none, the one that the game itself wrote in the registry before 0.6.3
+// (RegCreateKeyA went past the hooks then), so nobody has to type his key again. It is only read there. Never the key in the log.
+std::string KeyForGame() {
+    std::string key = LoadKey();
+    const char* from = "cd-key: opgeslagen key (cdkey.dat) aan het spel gegeven";
+    HKEY real = nullptr;
+    if (key.empty() && !oRegOpenKeyExA(g_askedRoot, g_askedPath.c_str(), 0, KEY_READ, &real)) {
+        char v[64] = "";
+        DWORD n = sizeof v - 1, type = 0;
+        if (!oRegQueryValueExA(real, "codkey", nullptr, &type, reinterpret_cast<BYTE*>(v), &n) && type == REG_SZ) key = v;
+        oRegCloseKey(real);
+        from = "cd-key: key uit het register aan het spel gegeven";
+    }
+    if (key.empty()) from = "cd-key: geen key";
+    static const char* said;
+    if (said != from) util::Log(L"mod", said = from);
+    return key;
+}
+
 void SaveKey(const std::string& key) {
     if (cdkey::Save(g_home, key)) util::Log(L"mod", "cd-key opgeslagen in het profiel");
 }
@@ -53,7 +86,7 @@ void SaveKey(const std::string& key) {
 // Returns the value as raw bytes and its type, or false if the game key has no such value.
 bool GetValue(const std::string& nameLower, std::string* bytes, DWORD* type) {
     if (nameLower == "codkey") {
-        std::string key = LoadKey();
+        std::string key = KeyForGame();
         if (key.empty()) return false;
         *bytes = key;
         bytes->push_back('\0');
@@ -94,7 +127,7 @@ LSTATUS Answer(const std::string& bytes, DWORD type, LPDWORD outType, LPBYTE dat
 
 LSTATUS APIENTRY hkRegOpenKeyExA(HKEY root, LPCSTR sub, DWORD opt, REGSAM sam, PHKEY out) {
     if (sub && IsGameKey(LowerA(sub))) {
-        *out = kFakeKey;
+        *out = Fake(root, sub);
         return ERROR_SUCCESS;
     }
     return oRegOpenKeyExA(root, sub, opt, sam, out);
@@ -102,7 +135,7 @@ LSTATUS APIENTRY hkRegOpenKeyExA(HKEY root, LPCSTR sub, DWORD opt, REGSAM sam, P
 
 LSTATUS APIENTRY hkRegOpenKeyExW(HKEY root, LPCWSTR sub, DWORD opt, REGSAM sam, PHKEY out) {
     if (sub && IsGameKey(LowerA(util::Narrow(sub).c_str()))) {
-        *out = kFakeKey;
+        *out = Fake(root, util::Narrow(sub));
         return ERROR_SUCCESS;
     }
     return oRegOpenKeyExW(root, sub, opt, sam, out);
@@ -111,7 +144,7 @@ LSTATUS APIENTRY hkRegOpenKeyExW(HKEY root, LPCWSTR sub, DWORD opt, REGSAM sam, 
 LSTATUS APIENTRY hkRegCreateKeyExA(HKEY root, LPCSTR sub, DWORD res, LPSTR cls, DWORD opt, REGSAM sam,
                                    const LPSECURITY_ATTRIBUTES sa, PHKEY out, LPDWORD disp) {
     if (sub && IsGameKey(LowerA(sub))) {
-        *out = kFakeKey;
+        *out = Fake(root, sub);
         if (disp) *disp = REG_OPENED_EXISTING_KEY;
         return ERROR_SUCCESS;
     }
@@ -121,11 +154,37 @@ LSTATUS APIENTRY hkRegCreateKeyExA(HKEY root, LPCSTR sub, DWORD res, LPSTR cls, 
 LSTATUS APIENTRY hkRegCreateKeyExW(HKEY root, LPCWSTR sub, DWORD res, LPWSTR cls, DWORD opt, REGSAM sam,
                                    const LPSECURITY_ATTRIBUTES sa, PHKEY out, LPDWORD disp) {
     if (sub && IsGameKey(LowerA(util::Narrow(sub).c_str()))) {
-        *out = kFakeKey;
+        *out = Fake(root, util::Narrow(sub));
         if (disp) *disp = REG_OPENED_EXISTING_KEY;
         return ERROR_SUCCESS;
     }
     return oRegCreateKeyExW(root, sub, res, cls, opt, sam, sa, out, disp);
+}
+
+// The game itself uses these older four, not the Ex ones. Do not count on them ending up in the Ex function that is hooked above: under
+// Wine (Mac) they do not, and the game then asked the real registry for its key and never saw cdkey.dat.
+LSTATUS APIENTRY hkRegOpenKeyA(HKEY root, LPCSTR sub, PHKEY out) {
+    if (!sub || !out || !IsGameKey(LowerA(sub))) return oRegOpenKeyA(root, sub, out);
+    *out = Fake(root, sub);
+    return ERROR_SUCCESS;
+}
+
+LSTATUS APIENTRY hkRegOpenKeyW(HKEY root, LPCWSTR sub, PHKEY out) {
+    if (!sub || !out || !IsGameKey(LowerA(util::Narrow(sub).c_str()))) return oRegOpenKeyW(root, sub, out);
+    *out = Fake(root, util::Narrow(sub));
+    return ERROR_SUCCESS;
+}
+
+LSTATUS APIENTRY hkRegCreateKeyA(HKEY root, LPCSTR sub, PHKEY out) {
+    if (!sub || !out || !IsGameKey(LowerA(sub))) return oRegCreateKeyA(root, sub, out);
+    *out = Fake(root, sub);
+    return ERROR_SUCCESS;
+}
+
+LSTATUS APIENTRY hkRegCreateKeyW(HKEY root, LPCWSTR sub, PHKEY out) {
+    if (!sub || !out || !IsGameKey(LowerA(util::Narrow(sub).c_str()))) return oRegCreateKeyW(root, sub, out);
+    *out = Fake(root, util::Narrow(sub));
+    return ERROR_SUCCESS;
 }
 
 LSTATUS APIENTRY hkRegQueryValueExA(HKEY key, LPCSTR name, LPDWORD reserved, LPDWORD type, LPBYTE data, LPDWORD cb) {
@@ -193,6 +252,10 @@ bool Install(const std::wstring& homeDir, const std::wstring& installPath) {
     bool ok = true;
     ok &= Hook("RegOpenKeyExA", &hkRegOpenKeyExA, &oRegOpenKeyExA);
     ok &= Hook("RegOpenKeyExW", &hkRegOpenKeyExW, &oRegOpenKeyExW);
+    ok &= Hook("RegOpenKeyA", &hkRegOpenKeyA, &oRegOpenKeyA);
+    ok &= Hook("RegOpenKeyW", &hkRegOpenKeyW, &oRegOpenKeyW);
+    ok &= Hook("RegCreateKeyA", &hkRegCreateKeyA, &oRegCreateKeyA);
+    ok &= Hook("RegCreateKeyW", &hkRegCreateKeyW, &oRegCreateKeyW);
     ok &= Hook("RegCreateKeyExA", &hkRegCreateKeyExA, &oRegCreateKeyExA);
     ok &= Hook("RegCreateKeyExW", &hkRegCreateKeyExW, &oRegCreateKeyExW);
     ok &= Hook("RegQueryValueExA", &hkRegQueryValueExA, &oRegQueryValueExA);
