@@ -7,8 +7,12 @@
 #include <string>
 
 #include "../src/common/cdkey.h"
+#include "../src/common/util.h"
 #include "../src/mod/registry.h"
 #include "../third_party/minhook/include/MinHook.h"
+
+// Takes the place of the one in util.cpp (registry-test.sh), which would write in the mod.log of the player who runs this test.
+void util::Log(const wchar_t*, const std::string&) {}
 
 static int bad;
 static void Check(bool ok, const char* what) { bad += !ok; printf("%s  %s\n", ok ? "PASS" : "FAIL", what); }
