@@ -155,6 +155,19 @@ IDirect3DDevice9* DeviceOf(IDirect3DSwapChain9* chain) {
     return d;
 }
 
+HRESULT WINAPI Show(IDirect3DSwapChain9* chain, const RECT* from, const RECT* to, HWND window, const RGNDATA* dirty, DWORD flags) {
+    HRESULT hr = D3DERR_WASSTILLDRAWING;
+    // Two frames can still wait to be shown, for instance when another window lies over the game. Present would wait then, with the
+    // lock; so it is asked to come back at once and the wait is here. After 50 ms something else is wrong and it may wait itself.
+    for (int i = 0; g_wait && i < 50; ++i) {
+        hr = managed::TestFails("present") ? E_FAIL : oPresent(chain, from, to, window, dirty, flags | D3DPRESENT_DONOTWAIT);
+        if (hr != D3DERR_WASSTILLDRAWING) break;
+        Sleep(1);
+    }
+    if (hr == D3DERR_WASSTILLDRAWING) hr = managed::TestFails("present") ? E_FAIL : oPresent(chain, from, to, window, dirty, flags);
+    return hr;
+}
+
 HRESULT WINAPI hkPresent(IDirect3DSwapChain9* chain, const RECT* from, const RECT* to, HWND window, const RGNDATA* dirty, DWORD flags) {
     WatchCores();
     IDirect3DDevice9* device = g_flipped && DeviceOf(chain) == g_flipped ? g_flipped : nullptr;
@@ -176,7 +189,7 @@ HRESULT WINAPI hkPresent(IDirect3DSwapChain9* chain, const RECT* from, const REC
         WaitForScreen();
     }
     g_presenting = GetCurrentThreadId();
-    HRESULT hr = managed::TestFails("present") ? E_FAIL : oPresent(chain, from, to, window, dirty, flags);
+    HRESULT hr = Show(chain, from, to, window, dirty, flags);
     g_presenting = 0;
     if (FAILED(hr) && hr != D3DERR_DEVICELOST) {
         static bool logged = false;
