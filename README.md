@@ -162,6 +162,6 @@ Daarna is `CoD4 MW 1.7.exe` plus `CoD4 MW 1.7.dat` alles wat je nodig hebt.
 ## Hoe het werkt
 
 - De exe pakt alleen `iw3mp.exe` en de DLL's uit naar `My Games\...\cache`. De `.iwd`, `.ff` en `.bik` blijven in de .dat.
-- De mod laadt als `d3d9.dll` en stuurt Direct3D door naar Windows. Hij leest spelbestanden rechtstreeks uit de .dat en zet alle schrijfacties (profielen, config, downloads) in `My Games`. De CD-key komt versleuteld in `My Games\cdkey.dat`, niet in het register.
+- De mod laadt als `d3d9.dll` en stuurt Direct3D door naar Windows. Hij leest spelbestanden rechtstreeks uit de .dat en zet alle schrijfacties (profielen, config, downloads) in `My Games`. De CD-key komt versleuteld in `My Games\cdkey.dat`, niet in het register. Het spel vraagt zijn key met `RegOpenKeyA`; pas vanaf 0.6.2 beantwoordt de mod ook die aanroep (`src/mod/registry.cpp`, test: `tests/registry-test.sh`). Zonder `cdkey.dat` leest hij de key die het spel eerder zelf in het register zette. `mod.log` zegt welke van de twee, nooit de key.
 - **Steam (Spacewar 480):** start je een server, dan maakt de mod een Steam-lobby aan. Vrienden zien "Join game" in Steam. Steam-games verschijnen in de serverbrowser onder **Local**. Het verkeer loopt via de Steam-relay, dus port forwarding is niet nodig.
 - **Online:** de tab Internet werkt zoals altijd met je eigen CD-key.
