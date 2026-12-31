@@ -106,9 +106,8 @@ extern "C" int __cdecl cod4o_MenuOrItemContains(int lc, const unsigned char* rec
 }
 
 namespace patches {
-namespace {
 
-bool PatchCall(uintptr_t at, uintptr_t expectTarget, void* newTarget, const char* what) {
+bool ReplaceCall(uintptr_t at, uintptr_t expectTarget, void* newTarget, const char* what) {
     unsigned char expect[5] = {0xE8};
     int32_t rel = static_cast<int32_t>(expectTarget - (at + 5));
     std::memcpy(expect + 1, &rel, 4);
@@ -117,8 +116,6 @@ bool PatchCall(uintptr_t at, uintptr_t expectTarget, void* newTarget, const char
     std::memcpy(with + 1, &rel, 4);
     return Patch(at, expect, 5, with, 5, what);
 }
-
-}  // namespace
 
 void Apply() {
     // PunkBuster no longer exists. Skip the "MPUI_NOPUNKBUSTER" popup and console error when
@@ -136,7 +133,7 @@ void Apply() {
         util::Log(L"mod", "PunkBuster-patch overgeslagen: onbekende iw3mp.exe");
     }
 
-    PatchCall(kMenuRectTestCall, kRectContainsPoint, reinterpret_cast<void*>(&cod4o_MenuRectTest),
+    ReplaceCall(kMenuRectTestCall, kRectContainsPoint, reinterpret_cast<void*>(&cod4o_MenuRectTest),
               "muisklik op menu-items buiten het menuvak (ultrawide, Create a Class)");
 
     // The voice channels are only made with a playback device. The game uses them without looking: every frame, and when its sound stops
@@ -144,7 +141,7 @@ void Apply() {
     //   57abc1: cmp [0xd5ec42e],bl / mov esi,[edi] / je 57abdd   -> mov esi,[edi] / test esi,esi / je 57abdd
     static const unsigned char kStop[] = {0x38, 0x1D, 0x2E, 0xC4, 0x5E, 0x0D, 0x8B, 0x37, 0x74, 0x12};
     static const unsigned char kStopFixed[] = {0x8B, 0x37, 0x85, 0xF6, 0x74, 0x16, 0x90, 0x90, 0x90, 0x90};
-    PatchCall(0x57AE97, 0x4ECF20, reinterpret_cast<void*>(&cod4o_VoiceChannelFrame), "voicechat zonder geluidsapparaat (per beeld)");
+    ReplaceCall(0x57AE97, 0x4ECF20, reinterpret_cast<void*>(&cod4o_VoiceChannelFrame), "voicechat zonder geluidsapparaat (per beeld)");
     Patch(0x57ABC1, kStop, sizeof(kStop), kStopFixed, sizeof(kStopFixed), "voicechat zonder geluidsapparaat (afsluiten)");
 
     // At every start the game compares this computer with the one it chose its settings for, and asks "Set Optimal Settings?" when the CPU
