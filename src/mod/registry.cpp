@@ -60,7 +60,7 @@ HKEY Fake(HKEY root, const std::string& path) {
     return kFakeKey;
 }
 
-// The key for the game: the one of cdkey.dat. Only when there is none, the one that the game itself wrote in the registry before 0.6.2
+// The key for the game: the one of cdkey.dat. Only when there is none, the one that the game itself wrote in the registry before 0.6.3
 // (RegCreateKeyA went past the hooks then), so nobody has to type his key again. It is only read there. Never the key in the log.
 std::string KeyForGame() {
     std::string key = LoadKey();
