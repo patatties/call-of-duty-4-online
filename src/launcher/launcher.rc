@@ -14,9 +14,9 @@ BEGIN
     BLOCK "041304B0"
     BEGIN
       VALUE "FileDescription", "Call of Duty 4 - Modern Warfare 1.7 (cod4-online)"
-      VALUE "FileVersion", "0.6.4-dev"
+      VALUE "FileVersion", "0.6.4"
       VALUE "ProductName", "cod4-online"
-      VALUE "ProductVersion", "0.6.4-dev"
+      VALUE "ProductVersion", "0.6.4"
       VALUE "OriginalFilename", "CoD4 MW 1.7.exe"
     END
   END
